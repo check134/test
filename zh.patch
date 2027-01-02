@@ -1,3 +1,11 @@
+diff --git a/.cargo/config.toml b/.cargo/config.toml
+new file mode 100644
+index 0000000..104b05f
+--- /dev/null
++++ b/.cargo/config.toml
+@@ -0,0 +1,2 @@
++[build]
++target-dir = "src-tauri/target"
 diff --git a/messages/en/common.json b/messages/en/common.json
 index 32cac21..3d2d554 100644
 --- a/messages/en/common.json
