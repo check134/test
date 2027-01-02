@@ -1,0 +1,90 @@
+name: Build LTK Manager zh-CN
+
+on:
+  push:
+    branches: [ltk-zh-build]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout patch repo
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream ltk-manager
+        uses: actions/checkout@v4
+        with:
+          repository: LeagueToolkit/ltk-manager
+          ref: 577036ba9e7afd3f97543e18f0b42fbe5574d08b
+          path: upstream
+          submodules: recursive
+
+      - name: Apply zh-CN patch
+        shell: bash
+        run: |
+          cd upstream
+          git apply --whitespace=nowarn ../zh.patch
+          git status --short | head -5
+
+      - name: Strip signing and updater artifacts
+        shell: bash
+        working-directory: upstream
+        run: |
+          node -e "
+            const fs = require('fs');
+            const path = 'src-tauri/tauri.conf.json';
+            const conf = JSON.parse(fs.readFileSync(path, 'utf8'));
+            if (conf.bundle && conf.bundle.windows) delete conf.bundle.windows.signCommand;
+            if (conf.bundle) conf.bundle.createUpdaterArtifacts = false;
+            fs.writeFileSync(path, JSON.stringify(conf, null, 2) + '\n');
+          "
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: upstream/src-tauri
+
+      - name: Install frontend dependencies
+        working-directory: upstream
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build single exe (no bundle)
+        working-directory: upstream
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm tauri build --no-bundle
+
+      - name: Collect exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-exe | Out-Null
+          Get-ChildItem upstream/src-tauri/target/release/*.exe | ForEach-Object {
+            Write-Host $_.FullName $_.Length
+            Copy-Item $_.FullName dist-exe/
+          }
+          if (Test-Path upstream/src-tauri/resources) {
+            Copy-Item -Recurse upstream/src-tauri/resources dist-exe/resources
+          }
+          Get-ChildItem -Recurse dist-exe | Select-Object FullName, Length
+
+      - name: Upload exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LTK-Manager-zh-CN-exe
+          path: dist-exe/
+          if-no-files-found: error
